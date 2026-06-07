@@ -4,7 +4,10 @@ import re
 
 # --- CONFIGURATION ---
 OLLAMA_URL = "http://localhost:11434/api/generate"
-OLLAMA_MODEL = "llama3"  # Change this to whatever model you have pulled!
+# OLLAMA_MODEL = "llama3"  # Change this to whatever model you have pulled!
+
+#switched to this light weight model for faster processing
+OLLAMA_MODEL = "phi3"  # Change this to whatever model you have pulled!
 
 SOURCE_1_API = "http://localhost:8001/spawn"
 SOURCE_2_API = "http://localhost:8002/spawn"
@@ -30,7 +33,11 @@ def process_order(user_input):
         "model": OLLAMA_MODEL,
         "prompt": user_input,
         "system": SYSTEM_PROMPT,
-        "stream": False
+        "stream": False,
+        "options": {
+            "num_predict": 10,  # CRITICAL: Force the AI to stop after 10 tokens!
+            "temperature": 0.0  # Force it to be strictly logical, zero creativity
+        }
     }
 
     try:
@@ -44,12 +51,12 @@ def process_order(user_input):
         print(f"[AI Controller] LLM decided: {llm_output}")
 
         # 2. Route the order to the correct physical source station
-        if llm_output == "type1":
+        if "type1" in llm_output:
             print(f"[AI Controller] Routing to Source 1...")
-            dispatch_to_factory(SOURCE_1_API, llm_output)
-        elif llm_output == "type2":
+            dispatch_to_factory(SOURCE_1_API, "type1")  # Hardcode "type1" here so Java doesn't crash
+        elif "type2" in llm_output:
             print(f"[AI Controller] Routing to Source 2...")
-            dispatch_to_factory(SOURCE_2_API, llm_output)
+            dispatch_to_factory(SOURCE_2_API, "type2")  # Hardcode "type2" here
         else:
             print("[AI Controller] Order rejected. The LLM couldn't understand the request.")
 
