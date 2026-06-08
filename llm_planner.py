@@ -1,42 +1,41 @@
 import requests
 import json
-import re
 
 # --- CONFIGURATION ---
 OLLAMA_URL = "http://localhost:11434/api/generate"
-# OLLAMA_MODEL = "llama3"  # Change this to whatever model you have pulled!
-
-#switched to this light weight model for faster processing
-OLLAMA_MODEL = "phi3"  # Change this to whatever model you have pulled!
+OLLAMA_MODEL = "phi3"  # Or "llama3", whichever you are using
 
 SOURCE_1_API = "http://localhost:8001/spawn"
 SOURCE_2_API = "http://localhost:8002/spawn"
 
-# --- THE SYSTEM PROMPT ---
-# This forces the LLM to act as a strict factory router, not a chatbot.
+# --- THE SYSTEM PROMPT (UPDATED FOR JSON) ---
 SYSTEM_PROMPT = """
 You are an autonomous factory routing AI. 
-Your job is to analyze the user's natural language request and determine which product they want to manufacture.
-- If they ask for a basic product, standard product, or explicitly Type 1, respond with EXACTLY: type1
-- If they ask for an advanced product, complex product, or explicitly Type 2, respond with EXACTLY: type2
-- If you cannot determine what they want, respond with EXACTLY: error
+Analyze the user's natural language request and determine which product they want.
+- Basic, standard, or Type 1 products map to: type1
+- Advanced, complex, or Type 2 products map to: type2
+- Unrelated or confusing requests map to: error
 
-Do NOT include any conversational text, pleasantries, or punctuation. ONLY output the raw keyword.
+You MUST output your decision as a valid JSON object using this exact schema:
+{
+    "order_type": "type1"
+}
+Do not include any other text or markdown.
 """
 
 
 def process_order(user_input):
     print(f"\n[AI Controller] Analyzing order: '{user_input}'...")
 
-    # 1. Ask Ollama to translate the natural language into a factory code
+    # 1. Ask Ollama to translate the language into JSON
     payload = {
         "model": OLLAMA_MODEL,
         "prompt": user_input,
         "system": SYSTEM_PROMPT,
         "stream": False,
+        "format": "json",  # CRITICAL: Forces Ollama to lock into JSON mode
         "options": {
-            "num_predict": 10,  # CRITICAL: Force the AI to stop after 10 tokens!
-            "temperature": 0.0  # Force it to be strictly logical, zero creativity
+            "temperature": 0.0
         }
     }
 
@@ -44,21 +43,26 @@ def process_order(user_input):
         response = requests.post(OLLAMA_URL, json=payload)
         response.raise_for_status()
 
-        # Clean up the LLM output just in case it added spaces or periods
-        llm_output = response.json().get("response", "").strip().lower()
-        llm_output = re.sub(r'[^a-z0-9]', '', llm_output)
+        # 2. Extract and parse the structured JSON!
+        raw_output = response.json().get("response", "").strip()
+        print(f"[AI Controller] Raw LLM JSON Output: {raw_output}")
 
-        print(f"[AI Controller] LLM decided: {llm_output}")
+        try:
+            structured_data = json.loads(raw_output)
+            part_type = structured_data.get("order_type", "error")
+        except json.JSONDecodeError:
+            print("[AI Controller] Error: LLM failed to produce valid JSON.")
+            part_type = "error"
 
-        # 2. Route the order to the correct physical source station
-        if "type1" in llm_output:
+        # 3. Route the order based on the structured data
+        if part_type == "type1":
             print(f"[AI Controller] Routing to Source 1...")
-            dispatch_to_factory(SOURCE_1_API, "type1")  # Hardcode "type1" here so Java doesn't crash
-        elif "type2" in llm_output:
+            dispatch_to_factory(SOURCE_1_API, "type1")
+        elif part_type == "type2":
             print(f"[AI Controller] Routing to Source 2...")
-            dispatch_to_factory(SOURCE_2_API, "type2")  # Hardcode "type2" here
+            dispatch_to_factory(SOURCE_2_API, "type2")
         else:
-            print("[AI Controller] Order rejected. The LLM couldn't understand the request.")
+            print("[AI Controller] Order rejected. Invalid order type in JSON.")
 
     except requests.exceptions.RequestException as e:
         print(f"Error connecting to local Ollama instance: {e}")
@@ -77,7 +81,7 @@ def dispatch_to_factory(api_url, part_type):
 
 # --- THE FACTORY TERMINAL ---
 if __name__ == "__main__":
-    print("=== AI MANUFACTURING CELL INITIATED ===")
+    print("=== AI MANUFACTURING CELL INITIATED (JSON MODE) ===")
     print("Type 'exit' to quit.\n")
 
     while True:
